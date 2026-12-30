@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harcama Takip</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f6f4;--card:#fff;--ink:#17231f;--soft:#5b6b65;--line:#d5dfda;--acc:#0f6b57;--on:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#101a17;--card:#17241f;--ink:#e6efeb;--soft:#9bada6;--line:#2c3d36;--acc:#5fc7a8;--on:#08211a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:24px 16px}
+h1{font-size:1.2rem;margin:0}
+#toplam{font-size:2.8rem;font-weight:700;margin:4px 0 20px;font-variant-numeric:tabular-nums}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+label{display:grid;gap:4px;color:var(--soft);font-size:.9rem}
+input,button{font:inherit;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);min-width:0}
+button{cursor:pointer}
+.ana{background:var(--acc);color:var(--on);border-color:var(--acc);align-self:end}
+h2{font-size:1.05rem;margin:28px 0 8px}
+ul{list-style:none;padding:0;margin:0}
+li{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+small{display:block;color:var(--soft)}
+.sag{display:flex;gap:10px;align-items:center;white-space:nowrap}
+meter{width:100%;height:8px}
+#ozet li{display:block}
+#csv{margin-top:20px}
+</style>
+</head>
+<body>
+<main>
+<h1>Harcama Takip</h1>
+<p id="toplam"></p>
+<form id="form">
+  <label>Tutar (TL)<input id="tutar" inputmode="decimal" required placeholder="125,50"></label>
+  <label>Kategori<input id="kategori" required list="kategoriler" placeholder="Market"></label>
+  <label>Açıklama<input id="aciklama" placeholder="İsteğe bağlı"></label>
+  <label>Tarih<input id="tarih" type="date" required></label>
+  <button class="ana">Harcama ekle</button>
+</form>
+<datalist id="kategoriler"><option value="Market"><option value="Ulaşım"><option value="Fatura"><option value="Yemek"><option value="Eğlence"></datalist>
+<p id="uyari" role="alert"></p>
+<h2>Kategoriye göre özet</h2>
+<ul id="ozet"></ul>
+<h2>Harcamalar</h2>
+<ul id="liste"></ul>
+<button id="csv">CSV olarak indir</button>
+<p><small>Veriler yalnızca bu tarayıcıda saklanır. Tarayıcı verilerini silerseniz kaybolur.</small></p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const tl = k => (k / 100).toLocaleString('tr-TR', {style:'currency', currency:'TRY'});
+const ANAHTAR = 'harcamalar';
+let veri = [];
+try { veri = JSON.parse(localStorage.getItem(ANAHTAR)) || []; }
+catch { $('uyari').textContent = 'Kayıtlı veriler okunamadı.'; }
+
+function kaydet() {
+  try { localStorage.setItem(ANAHTAR, JSON.stringify(veri)); $('uyari').textContent = ''; }
+  catch { $('uyari').textContent = 'Kaydedilemedi: tarayıcı depolamaya izin vermiyor.'; }
+}
+function el(etiket, metin, sinif) {
+  const e = document.createElement(etiket);
+  if (metin) e.textContent = metin;
+  if (sinif) e.className = sinif;
+  return e;
+}
+function ciz() {
+  const toplam = veri.reduce((t, h) => t + h.kurus, 0);
+  $('toplam').textContent = tl(toplam);
+
+  const gruplar = {};
+  veri.forEach(h => gruplar[h.kategori] = (gruplar[h.kategori] || 0) + h.kurus);
+  $('ozet').replaceChildren(...Object.entries(gruplar).sort((a, b) => b[1] - a[1]).map(([ad, k]) => {
+    const li = el('li'), m = el('meter');
+    m.max = toplam; m.value = k;
+    li.append(el('span', ad + ': ' + tl(k)), m);
+    return li;
+  }));
+
+  $('liste').replaceChildren(...[...veri].sort((a, b) => b.tarih.localeCompare(a.tarih)).map(h => {
+    const li = el('li'), sol = el('div', h.aciklama || h.kategori), sag = el('div', '', 'sag');
+    sol.append(el('small', h.kategori + ', ' + h.tarih.split('-').reverse().join('.')));
+    const sil = el('button', 'Sil');
+    sil.onclick = () => {
+      if (sil.textContent === 'Sil') { sil.textContent = 'Emin misiniz?'; return; }
+      veri = veri.filter(x => x !== h); kaydet(); ciz();
+    };
+    sag.append(el('strong', tl(h.kurus)), sil);
+    li.append(sol, sag);
+    return li;
+  }));
+  if (!veri.length) $('liste').append(el('li', 'Henüz harcama yok. Yukarıdan ilkini ekleyin.'));
+}
+function bugun() {
+  const d = new Date();
+  $('tarih').value = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+$('form').onsubmit = e => {
+  e.preventDefault();
+  let s = $('tutar').value.trim();
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  const kurus = Math.round(Number(s) * 100);
+  const kategori = $('kategori').value.trim();
+  if (!(kurus > 0) || !kategori) { $('uyari').textContent = 'Geçerli bir tutar ve kategori girin (örnek: 125,50).'; return; }
+  veri.push({kurus, kategori, aciklama: $('aciklama').value.trim(), tarih: $('tarih').value});
+  kaydet(); ciz(); e.target.reset(); bugun();
+};
+$('csv').onclick = () => {
+  const hucre = v => '"' + String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""') + '"';
+  const satirlar = [['Tarih','Kategori','Açıklama','Tutar'],
+    ...veri.map(h => [h.tarih, h.kategori, h.aciklama, (h.kurus / 100).toFixed(2).replace('.', ',')])];
+  const a = el('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + satirlar.map(r => r.map(hucre).join(';')).join('\r\n')], {type:'text/csv'}));
+  a.download = 'harcamalar.csv';
+  a.click();
+};
+bugun(); ciz();
+</script>
+</body>
+</html>
